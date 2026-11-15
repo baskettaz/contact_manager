@@ -1,4 +1,4 @@
-# Northstar Contact Book
+# Contact Manager
 
 A local-first PyQt6 contact manager with searchable contacts, contact details,
 notes, optional photos, and SQLite persistence.
@@ -32,7 +32,8 @@ country when the database is upgraded.
 
 Categories are shown in the sidebar and contact list. Choose a category in the
 sidebar to filter contacts, or type a new category in the contact editor. The
-search bar remains a text-only search.
+search bar accepts UTF-8 text, including Bulgarian and other Cyrillic text, and
+searches case-insensitively across contact details.
 
 The contact editor groups personal, work, contact, location, and online details
 into sections. Add multiple phone numbers, email addresses, or websites with

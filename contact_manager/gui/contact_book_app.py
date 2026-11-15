@@ -6,8 +6,14 @@ from pathlib import Path
 from typing import TypeVar
 from urllib.parse import quote
 
-from PyQt6 import uic
-from PyQt6.QtCore import QBuffer, QIODevice, QSettings, QSize, Qt, QUrl
+from PyQt6.QtCore import (
+    QBuffer,
+    QIODevice,
+    QSettings,
+    QSize,
+    Qt,
+    QUrl,
+)
 from PyQt6.QtGui import (
     QAction,
     QColor,
@@ -40,13 +46,144 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from PyQt6.uic.load_ui import loadUi
 
-DEFAULT_DB_PATH = Path(__file__).with_name("contact_book.db")
-DB_PATH = DEFAULT_DB_PATH
-UI_PATH = Path(__file__).with_name("contact_book.ui")
+# fmt:off
+DEFAULT_DB_PATH       = Path(__file__).with_name("contact_book.db")
+DB_PATH               = DEFAULT_DB_PATH
+UI_PATH               = Path(__file__).with_name("contact_book.ui")
 DATABASE_SETTINGS_KEY = "database/path"
-WidgetType = TypeVar("WidgetType", bound=QWidget)
-LayoutType = TypeVar("LayoutType", bound=QLayout)
+WidgetType            = TypeVar("WidgetType", bound = QWidget)
+LayoutType            = TypeVar("LayoutType", bound = QLayout)
+# fmt:on
+
+GLOBAL_APP_STYLE = """
+    QMainWindow, QWidget#mainArea { background: #f5f7fb; color: #17243a; }
+    QMenuBar {
+        background: #ffffff; color: #334258; border-bottom: 1px solid #e6ebf2;
+        padding: 3px 8px;
+    }
+    QMenuBar::item { padding: 6px 10px; border-radius: 5px; }
+    QMenuBar::item:selected { background: #edf2f7; }
+    QMenu {
+        background: #ffffff; color: #334258; border: 1px solid #e1e7ef;
+        padding: 5px;
+    }
+    QMenu::item { padding: 7px 28px 7px 12px; border-radius: 4px; }
+    QMenu::item:selected { background: #e8f5f3; color: #173a3a; }
+    QFrame#sidebar { background: #111d33; }
+    QLabel#brandMark {
+        background: #2dd4bf; color: #102238; border-radius: 12px;
+        font-size: 19px; font-weight: 700;
+    }
+    QLabel#brandName { color: #f8fafc; font-size: 16px; font-weight: 600; }
+    QLabel#brandCaption {
+        color: #91a0b7; font-size: 9px; font-weight: 600;
+    }
+    QLabel#navigationCaption {
+        color: #8290a8; font-size: 10px; font-weight: 600;
+        padding: 5px 2px;
+    }
+    QLabel#groupsCaption {
+        color: #ffffff; font-size: 10px; font-weight: 600;
+    }
+    QPushButton#allContactsButton, QPushButton#groupNavigationButton {
+        background: transparent; color: #c4cede; border: 0; border-radius: 8px;
+        text-align: left; padding: 11px 12px; font-weight: 400;
+    }
+    QPushButton#allContactsButton:hover, QPushButton#groupNavigationButton:hover {
+        background: #1d2b45; color: #ffffff;
+    }
+    QPushButton#allContactsButton:checked, QPushButton#groupNavigationButton:checked {
+        background: #263650; color: #ffffff; border-left: 3px solid #2dd4bf;
+    }
+    QLabel#pageTitle { color: #15243b; font-size: 27px; font-weight: 700; }
+    QLabel#pageSubtitle { color: #718096; font-size: 11px; }
+    QPushButton#addContactButton, QPushButton#saveContactButton {
+        background: #147d78; color: #ffffff; border: 0; border-radius: 8px;
+        padding: 0 14px; min-height: 34px; font-weight: 600;
+    }
+    QPushButton#addContactButton:hover, QPushButton#saveContactButton:hover { background: #106b67; }
+    QFrame#contactListCard, QFrame#detailsCard {
+        background: #ffffff; border: 1px solid #e6ebf2; border-radius: 11px;
+    }
+    QLabel#listTitle { color: #1a2940; font-size: 14px; font-weight: 600; }
+    QLabel#personalSectionLabel, QLabel#workSectionLabel,
+    QLabel#contactSectionLabel, QLabel#locationSectionLabel,
+    QLabel#onlineSectionLabel, QLabel#notesSectionLabel {
+        color: #64748b; font-size: 10px; font-weight: 600;
+        padding-top: 5px; padding-bottom: 5px;
+        border-bottom: 1px solid #edf0f5;
+    }
+    QLabel#formFieldLabel { color: #42526a; font-size: 10px; font-weight: 600; }
+    QLabel#emptyStateLabel { color: #748198; padding: 18px; }
+    QLabel#photoPreview {
+        background: #f1f5f9; color: #8290a3; border: 1px dashed #d2dae5;
+        border-radius: 12px;
+    }
+    QLabel#photoSectionTitle { color: #26364d; font-weight: 600; }
+    QLabel#photoSectionHint { color: #8390a3; font-size: 9px; }
+    QPushButton#choosePhotoButton, QPushButton#removePhotoButton {
+        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
+        border-radius: 7px; padding: 0 10px; min-height: 32px;
+        font-weight: 400;
+    }
+    QPushButton#choosePhotoButton:hover, QPushButton#removePhotoButton:hover {
+        background: #edf2f7;
+    }
+    QPushButton#addPhoneButton, QPushButton#addEmailButton,
+    QPushButton#addWebsiteButton, QPushButton#removePhoneButton,
+    QPushButton#removeEmailButton, QPushButton#removeWebsiteButton {
+        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
+        border-radius: 7px; padding: 0 9px; min-height: 28px;
+        font-weight: 400;
+    }
+    QPushButton#addPhoneButton:hover, QPushButton#addEmailButton:hover,
+    QPushButton#addWebsiteButton:hover, QPushButton#removePhoneButton:hover,
+    QPushButton#removeEmailButton:hover, QPushButton#removeWebsiteButton:hover {
+        background: #edf2f7;
+    }
+    QPushButton#removePhoneButton, QPushButton#removeEmailButton,
+    QPushButton#removeWebsiteButton {
+        color: #718096; font-size: 17px; padding: 0;
+    }
+    QPushButton#removePhoneButton:disabled, QPushButton#removeEmailButton:disabled,
+    QPushButton#removeWebsiteButton:disabled {
+        color: #cbd4e0; background: #fbfcfe;
+    }
+    QLineEdit, QComboBox, QTextEdit {
+        background: #ffffff; color: #26364d; border: 1px solid #dfe5ee;
+        border-radius: 7px; padding: 8px 10px; selection-background-color: #b7e5df;
+    }
+    QLineEdit:focus, QComboBox:focus, QTextEdit:focus { border: 1px solid #17847d; }
+    QComboBox { padding-right: 22px; }
+    QPushButton#newContactButton, QPushButton#deleteContactButton {
+        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
+        border-radius: 7px; padding: 0 12px; min-height: 32px;
+        font-weight: 400;
+    }
+    QPushButton#newContactButton:hover { background: #edf2f7; }
+    QPushButton#deleteContactButton { color: #b34444; border-color: #f1d9d9; }
+    QPushButton#deleteContactButton:hover { background: #fff3f2; }
+    QTableWidget {
+        background: #ffffff; alternate-background-color: #fafbfd; border: 0;
+        gridline-color: #edf0f5; color: #334258; selection-background-color: #e8f5f3;
+        selection-color: #173a3a; outline: 0;
+    }
+    QHeaderView::section {
+        background: #f8fafc; color: #7c899c; border: 0;
+        border-bottom: 1px solid #e8edf3; padding: 10px 7px;
+        font-size: 10px; font-weight: 600;
+    }
+    QScrollArea, QWidget#formScrollContents { background: #ffffff; }
+    QScrollArea#groupNavigationScroll, QWidget#groupNavigationContent {
+        background: transparent; border: 0;
+    }
+    QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
+    QScrollBar::handle:vertical { background: #cbd4e0; border-radius: 4px; min-height: 25px; }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QStatusBar { background: #f5f7fb; color: #718096; border: 0; }
+"""
 
 BASE_CONTACTS = [
     {
@@ -224,6 +361,11 @@ def get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.create_function(
+        "CASEFOLD",
+        1,
+        lambda value: str(value).casefold() if value is not None else "",
+    )
     return conn
 
 
@@ -404,9 +546,9 @@ class ContactBookWindow(QMainWindow):
         self.website_remove_buttons: list[QPushButton] = []
         if not UI_PATH.is_file():
             raise FileNotFoundError(f"Runtime UI file was not found: {UI_PATH}")
-        uic.loadUi(str(UI_PATH), self)
+        loadUi(str(UI_PATH), self)
         self.resize(1440, 900)
-        self.setWindowTitle("Northstar - Contact Book")
+        self.setWindowTitle("Contact Book")
         self.setFont(QFont("Segoe UI", 10))
         self.setStyleSheet(self.theme_stylesheet())
 
@@ -533,7 +675,7 @@ class ContactBookWindow(QMainWindow):
         help_menu.addAction(shortcuts_action)
         shortcuts_action.triggered.connect(lambda: self.show_keyboard_shortcuts())
         help_menu.addSeparator()
-        about_action = QAction("&About Northstar", self)
+        about_action = QAction("&About", self)
         help_menu.addAction(about_action)
         about_action.triggered.connect(lambda: self.show_about())
 
@@ -693,123 +835,7 @@ class ContactBookWindow(QMainWindow):
 
     @staticmethod
     def theme_stylesheet() -> str:
-        return """
-            QMainWindow, QWidget#mainArea { background: #f5f7fb; color: #17243a; }
-            QMenuBar {
-                background: #ffffff; color: #334258; border-bottom: 1px solid #e6ebf2;
-                padding: 3px 8px;
-            }
-            QMenuBar::item { padding: 6px 10px; border-radius: 5px; }
-            QMenuBar::item:selected { background: #edf2f7; }
-            QMenu {
-                background: #ffffff; color: #334258; border: 1px solid #e1e7ef;
-                padding: 5px;
-            }
-            QMenu::item { padding: 7px 28px 7px 12px; border-radius: 4px; }
-            QMenu::item:selected { background: #e8f5f3; color: #173a3a; }
-            QFrame#sidebar { background: #111d33; }
-            QLabel#brandMark {
-                background: #2dd4bf; color: #102238; border-radius: 12px;
-                font-size: 19px; font-weight: 800;
-            }
-            QLabel#brandName { color: #f8fafc; font-size: 16px; font-weight: 700; }
-            QLabel#brandCaption { color: #91a0b7; font-size: 8px; font-weight: 700; letter-spacing: 1px; }
-            QLabel#navigationCaption { color: #8290a8; font-size: 9px; font-weight: 700; padding: 5px 2px; }
-            QPushButton#allContactsButton, QPushButton#groupNavigationButton {
-                background: transparent; color: #c4cede; border: 0; border-radius: 8px;
-                text-align: left; padding: 11px 12px; font-weight: 600;
-            }
-            QPushButton#allContactsButton:hover, QPushButton#groupNavigationButton:hover {
-                background: #1d2b45; color: #ffffff;
-            }
-            QPushButton#allContactsButton:checked, QPushButton#groupNavigationButton:checked {
-                background: #263650; color: #ffffff; border-left: 3px solid #2dd4bf;
-            }
-            QLabel#pageTitle { color: #15243b; font-size: 27px; font-weight: 750; }
-            QLabel#pageSubtitle { color: #718096; font-size: 11px; }
-            QPushButton#addContactButton, QPushButton#saveContactButton {
-                background: #147d78; color: #ffffff; border: 0; border-radius: 8px;
-                padding: 0 14px; min-height: 34px; font-weight: 700;
-            }
-            QPushButton#addContactButton:hover, QPushButton#saveContactButton:hover { background: #106b67; }
-            QFrame#contactListCard, QFrame#detailsCard {
-                background: #ffffff; border: 1px solid #e6ebf2; border-radius: 11px;
-            }
-            QLabel#listTitle { color: #1a2940; font-size: 14px; font-weight: 700; }
-            QLabel#formSectionLabel {
-                color: #748198; font-size: 9px; font-weight: 750;
-                letter-spacing: 1px; padding-top: 5px; padding-bottom: 5px;
-                border-bottom: 1px solid #edf0f5;
-            }
-            QLabel#formFieldLabel { color: #42526a; font-size: 10px; font-weight: 650; }
-            QLabel#emptyStateLabel { color: #748198; padding: 18px; }
-            QLabel#photoPreview {
-                background: #f1f5f9; color: #8290a3; border: 1px dashed #d2dae5;
-                border-radius: 12px;
-            }
-            QLabel#photoSectionTitle { color: #26364d; font-weight: 650; }
-            QLabel#photoSectionHint { color: #8390a3; font-size: 9px; }
-            QPushButton#choosePhotoButton, QPushButton#removePhotoButton {
-                background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-                border-radius: 7px; padding: 0 10px; min-height: 32px;
-                font-weight: 600;
-            }
-            QPushButton#choosePhotoButton:hover, QPushButton#removePhotoButton:hover {
-                background: #edf2f7;
-            }
-            QPushButton#addPhoneButton, QPushButton#addEmailButton,
-            QPushButton#addWebsiteButton, QPushButton#removePhoneButton,
-            QPushButton#removeEmailButton, QPushButton#removeWebsiteButton {
-                background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-                border-radius: 7px; padding: 0 9px; min-height: 28px;
-                font-weight: 600;
-            }
-            QPushButton#addPhoneButton:hover, QPushButton#addEmailButton:hover,
-            QPushButton#addWebsiteButton:hover, QPushButton#removePhoneButton:hover,
-            QPushButton#removeEmailButton:hover, QPushButton#removeWebsiteButton:hover {
-                background: #edf2f7;
-            }
-            QPushButton#removePhoneButton, QPushButton#removeEmailButton,
-            QPushButton#removeWebsiteButton {
-                color: #718096; font-size: 17px; padding: 0;
-            }
-            QPushButton#removePhoneButton:disabled, QPushButton#removeEmailButton:disabled,
-            QPushButton#removeWebsiteButton:disabled {
-                color: #cbd4e0; background: #fbfcfe;
-            }
-            QLineEdit, QComboBox, QTextEdit {
-                background: #ffffff; color: #26364d; border: 1px solid #dfe5ee;
-                border-radius: 7px; padding: 8px 10px; selection-background-color: #b7e5df;
-            }
-            QLineEdit:focus, QComboBox:focus, QTextEdit:focus { border: 1px solid #17847d; }
-            QComboBox { padding-right: 22px; }
-            QPushButton#newContactButton, QPushButton#deleteContactButton {
-                background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-                border-radius: 7px; padding: 0 12px; min-height: 32px;
-                font-weight: 600;
-            }
-            QPushButton#newContactButton:hover { background: #edf2f7; }
-            QPushButton#deleteContactButton { color: #b34444; border-color: #f1d9d9; }
-            QPushButton#deleteContactButton:hover { background: #fff3f2; }
-            QTableWidget {
-                background: #ffffff; alternate-background-color: #fafbfd; border: 0;
-                gridline-color: #edf0f5; color: #334258; selection-background-color: #e8f5f3;
-                selection-color: #173a3a; outline: 0;
-            }
-            QHeaderView::section {
-                background: #f8fafc; color: #7c899c; border: 0;
-                border-bottom: 1px solid #e8edf3; padding: 10px 7px;
-                font-size: 9px; font-weight: 700;
-            }
-            QScrollArea, QWidget#formScrollContents { background: #ffffff; }
-            QScrollArea#groupNavigationScroll, QWidget#groupNavigationContent {
-                background: transparent; border: 0;
-            }
-            QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
-            QScrollBar::handle:vertical { background: #cbd4e0; border-radius: 4px; min-height: 25px; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-            QStatusBar { background: #f5f7fb; color: #718096; border: 0; }
-        """
+        return GLOBAL_APP_STYLE
 
     def configure_table(self) -> None:
         self.table.setColumnCount(6)
@@ -926,23 +952,24 @@ class ContactBookWindow(QMainWindow):
     def add_contact_method_input(
         self, kind: str, value: str = "", focus: bool = False
     ) -> None:
-        if kind == "phone":
-            layout = self.phone_entries_layout
-            inputs = self.phone_inputs
-            remove_buttons = self.phone_remove_buttons
-            placeholder = "Phone number"
-        elif kind == "email":
-            layout = self.email_entries_layout
-            inputs = self.email_inputs
-            remove_buttons = self.email_remove_buttons
-            placeholder = "name@example.com"
-        elif kind == "website":
-            layout = self.website_entries_layout
-            inputs = self.website_inputs
-            remove_buttons = self.website_remove_buttons
-            placeholder = "Website address"
-        else:
-            raise ValueError(f"Unsupported contact method: {kind}")
+        match kind:
+            case "phone":
+                layout = self.phone_entries_layout
+                inputs = self.phone_inputs
+                remove_buttons = self.phone_remove_buttons
+                placeholder = "Phone number"
+            case "email":
+                layout = self.email_entries_layout
+                inputs = self.email_inputs
+                remove_buttons = self.email_remove_buttons
+                placeholder = "name@example.com"
+            case "website":
+                layout = self.website_entries_layout
+                inputs = self.website_inputs
+                remove_buttons = self.website_remove_buttons
+                placeholder = "Website address"
+            case _:
+                raise ValueError(f"Unsupported contact method: {kind}")
 
         row = QWidget(layout.parentWidget())
         row_layout = QHBoxLayout(row)
@@ -970,20 +997,22 @@ class ContactBookWindow(QMainWindow):
             line_edit.setFocus()
 
     def remove_contact_method_input(self, kind: str, field: QLineEdit) -> None:
-        if kind == "phone":
-            inputs = self.phone_inputs
-            remove_buttons = self.phone_remove_buttons
-            layout = self.phone_entries_layout
-        elif kind == "website":
-            inputs = self.website_inputs
-            remove_buttons = self.website_remove_buttons
-            layout = self.website_entries_layout
-        elif kind == "email":
-            inputs = self.email_inputs
-            remove_buttons = self.email_remove_buttons
-            layout = self.email_entries_layout
-        else:
-            raise ValueError(f"Unsupported contact method: {kind}")
+        match kind:
+            case "phone":
+                inputs = self.phone_inputs
+                remove_buttons = self.phone_remove_buttons
+                layout = self.phone_entries_layout
+            case "website":
+                inputs = self.website_inputs
+                remove_buttons = self.website_remove_buttons
+                layout = self.website_entries_layout
+            case "email":
+                inputs = self.email_inputs
+                remove_buttons = self.email_remove_buttons
+                layout = self.email_entries_layout
+            case _:
+                raise ValueError(f"Unsupported contact method: {kind}")
+
         if len(inputs) <= 1:
             field.clear()
             return
@@ -1126,13 +1155,13 @@ class ContactBookWindow(QMainWindow):
             query += (
                 " AND ("
                 + " OR ".join(
-                    f"LOWER(COALESCE({field}, '')) LIKE ?" for field in fields
+                    f"CASEFOLD(COALESCE({field}, '')) LIKE ?" for field in fields
                 )
                 + """
                     OR EXISTS (
                         SELECT 1 FROM contact_methods
                         WHERE contact_methods.contact_id = contacts.id
-                            AND LOWER(contact_methods.value) LIKE ?
+                            AND CASEFOLD(contact_methods.value) LIKE ?
                     )
                 )
                 """
@@ -1285,23 +1314,25 @@ class ContactBookWindow(QMainWindow):
         phone_values = self.contact_method_values("phone")
         email_values = self.contact_method_values("email")
         website_values = self.contact_method_values("website")
+        # fmt: off
         return {
-            "full_name": f"{first_name} {last_name}".strip(),
-            "first_name": first_name,
-            "last_name": last_name,
-            "title": self.title.text().strip(),
-            "company": self.company.text().strip(),
-            "role": self.role.text().strip(),
-            "phone": phone_values[0] if phone_values else "",
-            "email": email_values[0] if email_values else "",
-            "category": self.category.currentText().strip(),
-            "location": self.location.text().strip(),
-            "country": self.country.text().strip(),
-            "linkedin": self.linkedin.text().strip(),
-            "github": self.github.text().strip(),
-            "website": website_values[0] if website_values else "",
-            "notes": self.notes.toPlainText().strip(),
+            "full_name"  : f"{first_name} {last_name}".strip(),
+            "first_name" : first_name,
+            "last_name"  : last_name,
+            "title"      : self.title.text().strip(),
+            "company"    : self.company.text().strip(),
+            "role"       : self.role.text().strip(),
+            "phone"      : phone_values[0] if phone_values else "",
+            "email"      : email_values[0] if email_values else "",
+            "category"   : self.category.currentText().strip(),
+            "location"   : self.location.text().strip(),
+            "country"    : self.country.text().strip(),
+            "linkedin"   : self.linkedin.text().strip(),
+            "github"     : self.github.text().strip(),
+            "website"    : website_values[0] if website_values else "",
+            "notes"      : self.notes.toPlainText().strip(),
         }
+        # fmt: on
 
     def set_values(self, values: dict[str, object]) -> None:
         first_name = str(values.get("first_name") or "")

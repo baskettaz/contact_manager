@@ -7,7 +7,7 @@ name = "contact_manager"
 version = "0.0.1"
 description = "Contact manager with simple desing and full privacy"
 readme = "contact_manager/README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 keywords = ["cookiecutter", "template", "qt"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -28,7 +28,7 @@ dependencies = [
     "coverage>=7.13.5",
     "pre-commit>=4.6.0",
     "pyinstaller>=6.20.0",
-    "pyqt6>=6.7.0",
+    "pyqt6",
     "pytest>=9.0.3",
     "ruff>=0.15.12",
     "ty>=0.0.34",
