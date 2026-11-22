@@ -1,11 +1,10 @@
 import sqlite3
-from pathlib import Path
+from collections.abc import Iterable, Iterator
 from contextlib import (
     closing,
     contextmanager,
 )
-from collections.abc import Iterator
-
+from pathlib import Path
 
 # fmt: off
 DEFAULT_DB_PATH  = Path(__file__).with_name("contact_book.db")
@@ -373,5 +372,25 @@ def init_database(seed_if_empty: bool = True) -> None:
         conn.commit()
 
 
+def insert_contact(contact) -> None:
+    pass
+
+
+def insert_contacts(contacts: Iterable) -> None:
+    pass
+
+
+def update_contact(contact) -> None:
+    pass
+
+
+def update_contacts(contacts: Iterable) -> None:
+    pass
+
+
 def delete_contact(contact_id: int) -> None:
+    pass
+
+
+def delete_contacts(contact_id: Iterable[int]) -> None:
     pass

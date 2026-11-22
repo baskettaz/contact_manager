@@ -1,5 +1,6 @@
 import html
 import sqlite3
+import sys
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
@@ -9,6 +10,8 @@ from urllib.parse import quote
 from PyQt6.QtCore import (
     QBuffer,
     QIODevice,
+    QPointF,
+    QRectF,
     QSettings,
     QSize,
     Qt,
@@ -20,8 +23,14 @@ from PyQt6.QtGui import (
     QDesktopServices,
     QFont,
     QIcon,
+    QImage,
     QImageReader,
     QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
     QPixmap,
     QShortcut,
 )
@@ -30,6 +39,8 @@ from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -48,6 +59,18 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.uic.load_ui import loadUi
 
+if __package__ in (None, ""):
+    # Run as a script: make the `contact_manager` package importable.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from contact_manager.sync.drive import GoogleDriveStore, SyncSetupError  # noqa: E402
+from contact_manager.sync.local import (  # noqa: E402
+    ensure_sync_schema,
+    record_deletion,
+    touch_contact,
+)
+from contact_manager.sync.service import SyncError, sync_contacts  # noqa: E402
+
 # fmt:off
 DEFAULT_DB_PATH       = Path(__file__).with_name("contact_book.db")
 DB_PATH               = DEFAULT_DB_PATH
@@ -58,131 +81,185 @@ LayoutType            = TypeVar("LayoutType", bound = QLayout)
 # fmt:on
 
 GLOBAL_APP_STYLE = """
-    QMainWindow, QWidget#mainArea { background: #f5f7fb; color: #17243a; }
+    QMainWindow, QWidget#centralWidget { background: #f4f6fa; color: #0f172a; }
+    QToolTip {
+        background: #0f172a; color: #f8fafc; border: 0; padding: 6px 8px;
+        border-radius: 6px;
+    }
+
     QMenuBar {
-        background: #ffffff; color: #334258; border-bottom: 1px solid #e6ebf2;
-        padding: 3px 8px;
+        background: #ffffff; color: #334155; border-bottom: 1px solid #e2e8f0;
+        padding: 2px 8px;
     }
-    QMenuBar::item { padding: 6px 10px; border-radius: 5px; }
-    QMenuBar::item:selected { background: #edf2f7; }
+    QMenuBar::item { padding: 6px 10px; border-radius: 6px; background: transparent; }
+    QMenuBar::item:selected { background: #f1f5f9; color: #0f172a; }
     QMenu {
-        background: #ffffff; color: #334258; border: 1px solid #e1e7ef;
-        padding: 5px;
+        background: #ffffff; color: #334155; border: 1px solid #e2e8f0;
+        border-radius: 8px; padding: 6px;
     }
-    QMenu::item { padding: 7px 28px 7px 12px; border-radius: 4px; }
-    QMenu::item:selected { background: #e8f5f3; color: #173a3a; }
-    QFrame#sidebar { background: #111d33; }
+    QMenu::item { padding: 7px 32px 7px 12px; border-radius: 5px; }
+    QMenu::item:selected { background: #ecfdf8; color: #0f5f59; }
+    QMenu::item:disabled { color: #94a3b8; }
+    QMenu::separator { height: 1px; background: #e2e8f0; margin: 5px 4px; }
+
+    /* Sidebar */
+    QFrame#sidebar { background: #0f172a; border-right: 1px solid #0b1222; }
     QLabel#brandMark {
-        background: #2dd4bf; color: #102238; border-radius: 12px;
-        font-size: 19px; font-weight: 700;
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2dd4bf, stop:1 #0d9488);
+        color: #ffffff; border-radius: 10px; font-size: 14pt; font-weight: 700;
     }
-    QLabel#brandName { color: #f8fafc; font-size: 16px; font-weight: 600; }
-    QLabel#brandCaption {
-        color: #91a0b7; font-size: 9px; font-weight: 600;
-    }
-    QLabel#navigationCaption {
-        color: #8290a8; font-size: 10px; font-weight: 600;
-        padding: 5px 2px;
-    }
-    QLabel#groupsCaption {
-        color: #ffffff; font-size: 10px; font-weight: 600;
+    QLabel#brandName { color: #f8fafc; font-size: 11pt; font-weight: 600; }
+    QLabel#brandCaption { color: #94a3b8; font-size: 8pt; }
+    QLabel#navigationCaption, QLabel#groupsCaption {
+        color: #64748b; font-size: 7.5pt; font-weight: 700;
+        padding: 14px 4px 4px 4px;
     }
     QPushButton#allContactsButton, QPushButton#groupNavigationButton {
-        background: transparent; color: #c4cede; border: 0; border-radius: 8px;
-        text-align: left; padding: 11px 12px; font-weight: 400;
+        background: transparent; color: #cbd5e1; border: 0;
+        border-left: 3px solid transparent; border-radius: 7px;
+        text-align: left; padding: 9px 12px; font-size: 9.5pt;
     }
     QPushButton#allContactsButton:hover, QPushButton#groupNavigationButton:hover {
-        background: #1d2b45; color: #ffffff;
+        background: #1e293b; color: #ffffff;
     }
     QPushButton#allContactsButton:checked, QPushButton#groupNavigationButton:checked {
-        background: #263650; color: #ffffff; border-left: 3px solid #2dd4bf;
+        background: #1e293b; color: #ffffff; font-weight: 600;
+        border-left: 3px solid #2dd4bf;
     }
-    QLabel#pageTitle { color: #15243b; font-size: 27px; font-weight: 700; }
-    QLabel#pageSubtitle { color: #718096; font-size: 11px; }
-    QPushButton#addContactButton, QPushButton#saveContactButton {
-        background: #147d78; color: #ffffff; border: 0; border-radius: 8px;
-        padding: 0 14px; min-height: 34px; font-weight: 600;
-    }
-    QPushButton#addContactButton:hover, QPushButton#saveContactButton:hover { background: #106b67; }
+
+    /* Page header */
+    QLabel#pageTitle { color: #0f172a; font-size: 18pt; font-weight: 700; }
+    QLabel#pageSubtitle { color: #64748b; font-size: 9.5pt; }
+
+    /* Cards */
     QFrame#contactListCard, QFrame#detailsCard {
-        background: #ffffff; border: 1px solid #e6ebf2; border-radius: 11px;
+        background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;
     }
-    QLabel#listTitle { color: #1a2940; font-size: 14px; font-weight: 600; }
-    QLabel#personalSectionLabel, QLabel#workSectionLabel,
-    QLabel#contactSectionLabel, QLabel#locationSectionLabel,
-    QLabel#onlineSectionLabel, QLabel#notesSectionLabel {
-        color: #64748b; font-size: 10px; font-weight: 600;
-        padding-top: 5px; padding-bottom: 5px;
-        border-bottom: 1px solid #edf0f5;
+    QLabel#listTitle, QLabel#detailsTitle {
+        color: #0f172a; font-size: 11.5pt; font-weight: 600;
     }
-    QLabel#formFieldLabel { color: #42526a; font-size: 10px; font-weight: 600; }
-    QLabel#emptyStateLabel { color: #748198; padding: 18px; }
-    QLabel#photoPreview {
-        background: #f1f5f9; color: #8290a3; border: 1px dashed #d2dae5;
-        border-radius: 12px;
+    QLabel#emptyStateLabel { color: #64748b; padding: 32px 18px; font-size: 10pt; }
+
+    /* Buttons */
+    QPushButton {
+        background: #ffffff; color: #334155; border: 1px solid #d5dce6;
+        border-radius: 8px; padding: 0 12px; min-height: 32px;
     }
-    QLabel#photoSectionTitle { color: #26364d; font-weight: 600; }
-    QLabel#photoSectionHint { color: #8390a3; font-size: 9px; }
-    QPushButton#choosePhotoButton, QPushButton#removePhotoButton {
-        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-        border-radius: 7px; padding: 0 10px; min-height: 32px;
-        font-weight: 400;
+    QPushButton:hover { background: #f8fafc; border-color: #c2cbd8; }
+    QPushButton:pressed { background: #eef2f6; }
+    QPushButton:disabled { color: #a8b3c2; background: #fafbfc; border-color: #e6eaf0; }
+    QPushButton#addContactButton, QPushButton#saveContactButton {
+        background: #0f766e; color: #ffffff; border: 1px solid #0f766e;
+        padding: 0 16px; min-height: 34px; font-weight: 600;
     }
-    QPushButton#choosePhotoButton:hover, QPushButton#removePhotoButton:hover {
-        background: #edf2f7;
+    QPushButton#addContactButton:hover, QPushButton#saveContactButton:hover {
+        background: #115e59; border-color: #115e59;
     }
-    QPushButton#addPhoneButton, QPushButton#addEmailButton,
-    QPushButton#addWebsiteButton, QPushButton#removePhoneButton,
-    QPushButton#removeEmailButton, QPushButton#removeWebsiteButton {
-        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-        border-radius: 7px; padding: 0 9px; min-height: 28px;
-        font-weight: 400;
+    QPushButton#addContactButton:pressed, QPushButton#saveContactButton:pressed {
+        background: #134e4a;
+    }
+    QPushButton#deleteContactButton {
+        color: #b42318; border-color: #f4c7c3; padding: 0 14px; min-height: 30px;
+    }
+    QPushButton#deleteContactButton:hover { background: #fef3f2; border-color: #eea19a; }
+    QPushButton#deleteContactButton:pressed { background: #fee4e2; }
+    QPushButton#addPhoneButton, QPushButton#addEmailButton, QPushButton#addWebsiteButton {
+        background: transparent; color: #0f766e; border: 0; font-weight: 600;
+        padding: 0 6px; min-height: 22px; font-size: 9pt;
     }
     QPushButton#addPhoneButton:hover, QPushButton#addEmailButton:hover,
-    QPushButton#addWebsiteButton:hover, QPushButton#removePhoneButton:hover,
-    QPushButton#removeEmailButton:hover, QPushButton#removeWebsiteButton:hover {
-        background: #edf2f7;
+    QPushButton#addWebsiteButton:hover {
+        background: #ecfdf8; color: #115e59;
     }
     QPushButton#removePhoneButton, QPushButton#removeEmailButton,
     QPushButton#removeWebsiteButton {
-        color: #718096; font-size: 17px; padding: 0;
+        color: #64748b; font-size: 13pt; padding: 0; min-height: 0;
+    }
+    QPushButton#removePhoneButton:hover, QPushButton#removeEmailButton:hover,
+    QPushButton#removeWebsiteButton:hover {
+        color: #b42318; background: #fef3f2; border-color: #f4c7c3;
     }
     QPushButton#removePhoneButton:disabled, QPushButton#removeEmailButton:disabled,
     QPushButton#removeWebsiteButton:disabled {
-        color: #cbd4e0; background: #fbfcfe;
+        color: #cbd5e1; background: #fafbfc; border-color: #e6eaf0;
     }
+
+    /* Inputs */
     QLineEdit, QComboBox, QTextEdit {
-        background: #ffffff; color: #26364d; border: 1px solid #dfe5ee;
-        border-radius: 7px; padding: 8px 10px; selection-background-color: #b7e5df;
+        background: #ffffff; color: #0f172a; border: 1px solid #d5dce6;
+        border-radius: 8px; padding: 7px 10px; font-size: 10pt;
+        selection-background-color: #99e6da; selection-color: #0f172a;
     }
-    QLineEdit:focus, QComboBox:focus, QTextEdit:focus { border: 1px solid #17847d; }
-    QComboBox { padding-right: 22px; }
-    QPushButton#newContactButton, QPushButton#deleteContactButton {
-        background: #f7f9fc; color: #42526a; border: 1px solid #dfe5ee;
-        border-radius: 7px; padding: 0 12px; min-height: 32px;
-        font-weight: 400;
+    QLineEdit:hover, QComboBox:hover, QTextEdit:hover { border-color: #b8c2d0; }
+    QLineEdit:focus, QComboBox:focus, QTextEdit:focus {
+        border: 1px solid #0f766e; background: #ffffff;
     }
-    QPushButton#newContactButton:hover { background: #edf2f7; }
-    QPushButton#deleteContactButton { color: #b34444; border-color: #f1d9d9; }
-    QPushButton#deleteContactButton:hover { background: #fff3f2; }
+    QLineEdit#searchInput {
+        padding: 9px 14px; font-size: 10.5pt; border-radius: 10px;
+        background: #ffffff;
+    }
+    QComboBox { padding-right: 28px; }
+    QComboBox QLineEdit { border: 0; padding: 0; background: transparent; }
+    QComboBox::drop-down {
+        subcontrol-origin: padding; subcontrol-position: center right;
+        width: 26px; border: 0;
+    }
+    QComboBox QAbstractItemView {
+        background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;
+        padding: 4px; outline: 0; selection-background-color: #ecfdf8;
+        selection-color: #0f5f59;
+    }
+
+    /* Contact form */
+    QScrollArea, QWidget#formScrollContents { background: #ffffff; border: 0; }
+    QWidget#formScrollContents QLabel { color: #475569; font-size: 9pt; font-weight: 600; }
+    QLabel#personalSectionLabel, QLabel#workSectionLabel,
+    QLabel#contactSectionLabel, QLabel#locationSectionLabel,
+    QLabel#onlineSectionLabel, QLabel#notesSectionLabel {
+        color: #0f766e; font-size: 7.5pt; font-weight: 700;
+        padding-top: 14px; padding-bottom: 6px;
+        border-bottom: 1px solid #edf1f5;
+    }
+    QLabel#photoPreview {
+        background: #f1f5f9; color: #94a3b8; border: 1px dashed #cbd5e1;
+        border-radius: 44px; font-size: 8.5pt; font-weight: 400;
+    }
+    QLabel#photoSectionTitle { color: #0f172a; font-size: 10pt; font-weight: 600; }
+    QLabel#photoSectionHint { color: #64748b; font-size: 8.5pt; font-weight: 400; }
+
+    /* Contact table */
     QTableWidget {
-        background: #ffffff; alternate-background-color: #fafbfd; border: 0;
-        gridline-color: #edf0f5; color: #334258; selection-background-color: #e8f5f3;
-        selection-color: #173a3a; outline: 0;
+        background: #ffffff; border: 0; color: #334155; font-size: 9.5pt;
+        selection-background-color: #e6f6f3; selection-color: #0f172a; outline: 0;
     }
+    QTableWidget::item { padding: 4px 8px; border-bottom: 1px solid #f1f4f8; }
+    QTableWidget::item:hover { background: #f8fafc; }
+    QTableWidget::item:selected { background: #e6f6f3; color: #0f172a; }
+    QHeaderView { background: #ffffff; border: 0; }
     QHeaderView::section {
-        background: #f8fafc; color: #7c899c; border: 0;
-        border-bottom: 1px solid #e8edf3; padding: 10px 7px;
-        font-size: 10px; font-weight: 600;
+        background: #ffffff; color: #64748b; border: 0;
+        border-bottom: 1px solid #e2e8f0; padding: 9px 8px;
+        font-size: 8.5pt; font-weight: 600; text-align: left;
     }
-    QScrollArea, QWidget#formScrollContents { background: #ffffff; }
+
+    /* Scrollbars */
     QScrollArea#groupNavigationScroll, QWidget#groupNavigationContent {
         background: transparent; border: 0;
     }
-    QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
-    QScrollBar::handle:vertical { background: #cbd4e0; border-radius: 4px; min-height: 25px; }
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-    QStatusBar { background: #f5f7fb; color: #718096; border: 0; }
+    QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+    QScrollBar::handle:vertical {
+        background: #cbd5e1; border-radius: 3px; min-height: 28px;
+    }
+    QScrollBar::handle:vertical:hover { background: #94a3b8; }
+    QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+    QScrollBar::handle:horizontal {
+        background: #cbd5e1; border-radius: 3px; min-width: 28px;
+    }
+    QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+    QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+    QFrame#sidebar QScrollBar::handle:vertical { background: #334155; }
+
+    QStatusBar { background: #ffffff; color: #475569; border-top: 1px solid #e2e8f0; }
 """
 
 BASE_CONTACTS = [
@@ -395,14 +472,11 @@ def init_database(seed_if_empty: bool = True) -> None:
                 title TEXT,
                 company TEXT,
                 role TEXT,
-                phone TEXT,
-                email TEXT,
                 category TEXT,
                 location TEXT,
                 country TEXT NOT NULL DEFAULT '',
                 linkedin TEXT,
                 github TEXT,
-                website TEXT,
                 notes TEXT,
                 photo BLOB
             )
@@ -463,6 +537,17 @@ def init_database(seed_if_empty: bool = True) -> None:
             conn.execute("DROP TABLE contact_methods")
             conn.execute("ALTER TABLE contact_methods_new RENAME TO contact_methods")
 
+        for kind in ("phone", "email", "website"):
+            if kind in columns:
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO contact_methods (contact_id, kind, position, value)
+                    SELECT id, '{kind}', 0, TRIM({kind}) FROM contacts
+                    WHERE TRIM(COALESCE({kind}, '')) != ''
+                    """
+                )
+                conn.execute(f"ALTER TABLE contacts DROP COLUMN {kind}")
+
         legacy_contacts = conn.execute(
             """
             SELECT id, full_name FROM contacts
@@ -504,33 +589,187 @@ def init_database(seed_if_empty: bool = True) -> None:
 
         existing_count = conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
         if existing_count == 0 and seed_if_empty:
-            conn.executemany(
-                """
-                INSERT INTO contacts (
-                    full_name, first_name, last_name, title, company, role, phone, email,
-                    category, location, country, linkedin, github, website, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
+            for item in BASE_CONTACTS:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO contacts (
+                        full_name, first_name, last_name, title, company, role,
+                        category, location, country, linkedin, github, notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                     (
                         item["full_name"],
                         *split_full_name(item["full_name"]),
                         item["title"],
                         item["company"],
                         item["role"],
-                        item["phone"],
-                        item["email"],
                         item["category"],
                         *split_location(item["location"]),
                         item["linkedin"],
                         item["github"],
-                        item["website"],
                         item["notes"],
-                    )
-                    for item in BASE_CONTACTS
-                ],
-            )
+                    ),
+                )
+                for kind in ("phone", "email", "website"):
+                    if item[kind]:
+                        conn.execute(
+                            """
+                            INSERT INTO contact_methods (contact_id, kind, position, value)
+                            VALUES (?, ?, 0, ?)
+                            """,
+                            (cursor.lastrowid, kind, item[kind]),
+                        )
+        ensure_sync_schema(conn)
         conn.commit()
+
+
+def fetch_contact_methods(
+    conn: sqlite3.Connection, contact_id: int | None = None
+) -> dict[int, dict[str, list[str]]]:
+    query = "SELECT contact_id, kind, value FROM contact_methods"
+    params: tuple[int, ...] = ()
+    if contact_id is not None:
+        query += " WHERE contact_id = ?"
+        params = (contact_id,)
+    query += " ORDER BY contact_id, kind, position"
+    methods: dict[int, dict[str, list[str]]] = {}
+    for row in conn.execute(query, params):
+        methods.setdefault(row["contact_id"], {}).setdefault(row["kind"], []).append(
+            row["value"]
+        )
+    return methods
+
+
+CROP_VIEW_SIZE = 280
+PHOTO_OUTPUT_SIZE = 512
+
+
+def circular_pixmap(source: QPixmap, size: int) -> QPixmap:
+    """Center-crop the source to a square and clip it to a circle."""
+    scaled = source.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    square = scaled.copy(
+        (scaled.width() - size) // 2, (scaled.height() - size) // 2, size, size
+    )
+    result = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    result.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    clip = QPainterPath()
+    clip.addEllipse(QRectF(0, 0, size, size))
+    painter.setClipPath(clip)
+    painter.drawPixmap(0, 0, square)
+    painter.end()
+    return QPixmap.fromImage(result)
+
+
+class PhotoCropCanvas(QWidget):
+    """The photo fills a square frame; dragging moves it under a circular mask."""
+
+    def __init__(self, image: QImage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.image = image
+        self.zoom = max(CROP_VIEW_SIZE / image.width(), CROP_VIEW_SIZE / image.height())
+        self.offset = QPointF(
+            (CROP_VIEW_SIZE - image.width() * self.zoom) / 2,
+            (CROP_VIEW_SIZE - image.height() * self.zoom) / 2,
+        )
+        self.drag_origin: QPointF | None = None
+        self.drag_start_offset = QPointF()
+        self.setFixedSize(CROP_VIEW_SIZE, CROP_VIEW_SIZE)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def clamp(self, point: QPointF) -> QPointF:
+        min_x = CROP_VIEW_SIZE - self.image.width() * self.zoom
+        min_y = CROP_VIEW_SIZE - self.image.height() * self.zoom
+        return QPointF(
+            min(0.0, max(min_x, point.x())),
+            min(0.0, max(min_y, point.y())),
+        )
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.drag_origin = event.position()
+        self.drag_start_offset = QPointF(self.offset)
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self.drag_origin is None:
+            return
+        delta = event.position() - self.drag_origin
+        self.offset = self.clamp(self.drag_start_offset + delta)
+        self.update()
+
+    def mouseReleaseEvent(self, _event: QMouseEvent) -> None:
+        self.drag_origin = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(
+            QRectF(
+                self.offset.x(),
+                self.offset.y(),
+                self.image.width() * self.zoom,
+                self.image.height() * self.zoom,
+            ),
+            self.image,
+        )
+        frame = QRectF(1, 1, CROP_VIEW_SIZE - 2, CROP_VIEW_SIZE - 2)
+        outside = QPainterPath()
+        outside.addRect(QRectF(0, 0, CROP_VIEW_SIZE, CROP_VIEW_SIZE))
+        circle = QPainterPath()
+        circle.addEllipse(frame)
+        painter.fillPath(outside.subtracted(circle), QColor(15, 23, 42, 160))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#ffffff"), 2))
+        painter.drawEllipse(frame)
+        painter.end()
+
+    def cropped_image(self) -> QImage:
+        side = CROP_VIEW_SIZE / self.zoom
+        source = QRectF(
+            -self.offset.x() / self.zoom,
+            -self.offset.y() / self.zoom,
+            side,
+            side,
+        ).toRect()
+        return self.image.copy(source).scaled(
+            PHOTO_OUTPUT_SIZE,
+            PHOTO_OUTPUT_SIZE,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+
+class PhotoCropDialog(QDialog):
+    def __init__(self, image: QImage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Position photo")
+        self.canvas = PhotoCropCanvas(image, self)
+        hint = QLabel("Drag the photo so the face sits inside the circle.")
+        hint.setWordWrap(True)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+        layout.addWidget(self.canvas, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(hint)
+        layout.addWidget(buttons)
+
+    def jpeg_bytes(self) -> bytes:
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        QPixmap.fromImage(self.canvas.cropped_image()).save(buffer, "JPEG", 85)
+        return buffer.data().data()
 
 
 class ContactBookWindow(QMainWindow):
@@ -589,6 +828,7 @@ class ContactBookWindow(QMainWindow):
         category_line_edit.setPlaceholderText("Type or choose a category")
 
         self.add_button = self.require_widget(QPushButton, "addContactButton")
+        self.sync_button = self.require_widget(QPushButton, "syncButton")
         self.save_button = self.require_widget(QPushButton, "saveContactButton")
         self.new_button = self.require_widget(QPushButton, "newContactButton")
         self.delete_button = self.require_widget(QPushButton, "deleteContactButton")
@@ -728,13 +968,10 @@ class ContactBookWindow(QMainWindow):
                 "title",
                 "company",
                 "role",
-                "phone",
-                "email",
                 "category",
                 "location",
                 "linkedin",
                 "github",
-                "website",
                 "notes",
             }
             missing_columns = required_columns - columns
@@ -930,6 +1167,7 @@ class ContactBookWindow(QMainWindow):
         )
         self.clear_search_shortcut.activated.connect(self.search_input.clear)
         self.add_button.clicked.connect(self.create_new_contact)
+        self.sync_button.clicked.connect(self.sync_contacts_with_drive)
         self.new_button.clicked.connect(self.create_new_contact)
         self.delete_button.clicked.connect(self.delete_selected_contact)
         self.save_button.clicked.connect(self.save_contact)
@@ -1090,7 +1328,7 @@ class ContactBookWindow(QMainWindow):
             """,
             [
                 (contact_id, kind, position, value)
-                for position, value in enumerate(values[1:], start=1)
+                for position, value in enumerate(values)
             ],
         )
 
@@ -1105,31 +1343,7 @@ class ContactBookWindow(QMainWindow):
         search_text = self.search_input.text().strip().casefold()
         category_filter = getattr(self, "active_category_filter", "All categories")
         query = """
-            SELECT contacts.*,
-                (
-                    SELECT GROUP_CONCAT(value, char(10))
-                    FROM (
-                        SELECT value FROM contact_methods
-                        WHERE contact_id = contacts.id AND kind = 'phone'
-                        ORDER BY position
-                    )
-                ) AS additional_phones,
-                (
-                    SELECT GROUP_CONCAT(value, char(10))
-                    FROM (
-                        SELECT value FROM contact_methods
-                        WHERE contact_id = contacts.id AND kind = 'email'
-                        ORDER BY position
-                    )
-                ) AS additional_emails,
-                (
-                    SELECT GROUP_CONCAT(value, char(10))
-                    FROM (
-                        SELECT value FROM contact_methods
-                        WHERE contact_id = contacts.id AND kind = 'website'
-                        ORDER BY position
-                    )
-                ) AS additional_websites
+            SELECT contacts.*
             FROM contacts
             WHERE 1=1
         """
@@ -1144,10 +1358,7 @@ class ContactBookWindow(QMainWindow):
                 "full_name",
                 "company",
                 "role",
-                "email",
                 "title",
-                "phone",
-                "website",
                 "location",
                 "country",
                 "category",
@@ -1176,25 +1387,19 @@ class ContactBookWindow(QMainWindow):
         self.refresh_category_controls()
         previous_id = self.selected_contact_id
         rows = self.contact_query()
+        with closing(get_connection()) as conn:
+            methods = fetch_contact_methods(conn)
         self.table.blockSignals(True)
         self.table.setRowCount(len(rows))
 
         for row_index, row in enumerate(rows):
-            phone_values = [
-                value for value in (row["phone"], row["additional_phones"]) if value
-            ]
-            email_values = [
-                value for value in (row["email"], row["additional_emails"]) if value
-            ]
-            website_values = [
-                value for value in (row["website"], row["additional_websites"]) if value
-            ]
+            contact_methods = methods.get(row["id"], {})
             values = (
                 row["full_name"],
                 row["company"],
-                "\n".join(phone_values),
-                "\n".join(email_values),
-                "\n".join(website_values),
+                "\n".join(contact_methods.get("phone", [])),
+                "\n".join(contact_methods.get("email", [])),
+                "\n".join(contact_methods.get("website", [])),
                 row["category"],
             )
             for column_index, value in enumerate(values):
@@ -1258,62 +1463,23 @@ class ContactBookWindow(QMainWindow):
             row_data = conn.execute(
                 "SELECT * FROM contacts WHERE id = ?", (contact_id,)
             ).fetchone()
-            phone_values = [
-                row["value"]
-                for row in conn.execute(
-                    """
-                    SELECT value FROM contact_methods
-                    WHERE contact_id = ? AND kind = 'phone'
-                    ORDER BY position
-                    """,
-                    (contact_id,),
-                )
-            ]
-            website_values = [
-                row["value"]
-                for row in conn.execute(
-                    """
-                    SELECT value FROM contact_methods
-                    WHERE contact_id = ? AND kind = 'website'
-                    ORDER BY position
-                    """,
-                    (contact_id,),
-                )
-            ]
-            email_values = [
-                row["value"]
-                for row in conn.execute(
-                    """
-                    SELECT value FROM contact_methods
-                    WHERE contact_id = ? AND kind = 'email'
-                    ORDER BY position
-                    """,
-                    (contact_id,),
-                )
-            ]
+            methods = fetch_contact_methods(conn, int(contact_id)).get(
+                int(contact_id), {}
+            )
         if row_data is None:
             self.refresh_table()
             return
 
         self.selected_contact_id = int(contact_id)
         values = dict(row_data)
-        values["phone_values"] = [
-            value for value in (row_data["phone"], *phone_values) if value
-        ]
-        values["email_values"] = [
-            value for value in (row_data["email"], *email_values) if value
-        ]
-        values["website_values"] = [
-            value for value in (row_data["website"], *website_values) if value
-        ]
+        values["phone_values"] = methods.get("phone", [])
+        values["email_values"] = methods.get("email", [])
+        values["website_values"] = methods.get("website", [])
         self.set_values(values)
 
     def get_values(self) -> dict[str, str]:
         first_name = self.first_name.text().strip()
         last_name = self.last_name.text().strip()
-        phone_values = self.contact_method_values("phone")
-        email_values = self.contact_method_values("email")
-        website_values = self.contact_method_values("website")
         # fmt: off
         return {
             "full_name"  : f"{first_name} {last_name}".strip(),
@@ -1322,14 +1488,11 @@ class ContactBookWindow(QMainWindow):
             "title"      : self.title.text().strip(),
             "company"    : self.company.text().strip(),
             "role"       : self.role.text().strip(),
-            "phone"      : phone_values[0] if phone_values else "",
-            "email"      : email_values[0] if email_values else "",
             "category"   : self.category.currentText().strip(),
             "location"   : self.location.text().strip(),
             "country"    : self.country.text().strip(),
             "linkedin"   : self.linkedin.text().strip(),
             "github"     : self.github.text().strip(),
-            "website"    : website_values[0] if website_values else "",
             "notes"      : self.notes.toPlainText().strip(),
         }
         # fmt: on
@@ -1344,23 +1507,14 @@ class ContactBookWindow(QMainWindow):
         self.title.setText(str(values.get("title") or ""))
         self.company.setText(str(values.get("company") or ""))
         self.role.setText(str(values.get("role") or ""))
-        phone_values = values.get("phone_values")
-        if not isinstance(phone_values, list):
-            phone_values = [str(values.get("phone") or "")]
-        self.set_contact_method_inputs("phone", phone_values)
-        email_values = values.get("email_values")
-        if not isinstance(email_values, list):
-            email_values = [str(values.get("email") or "")]
-        self.set_contact_method_inputs("email", email_values)
+        self.set_contact_method_inputs("phone", values.get("phone_values") or [])
+        self.set_contact_method_inputs("email", values.get("email_values") or [])
         self.category.setEditText(str(values.get("category") or ""))
         self.location.setText(str(values.get("location") or ""))
         self.country.setText(str(values.get("country") or ""))
         self.linkedin.setText(str(values.get("linkedin") or ""))
         self.github.setText(str(values.get("github") or ""))
-        website_values = values.get("website_values")
-        if not isinstance(website_values, list):
-            website_values = [str(values.get("website") or "")]
-        self.set_contact_method_inputs("website", website_values)
+        self.set_contact_method_inputs("website", values.get("website_values") or [])
         self.notes.setPlainText(str(values.get("notes") or ""))
         photo = values.get("photo")
         self.contact_photo = photo if isinstance(photo, bytes) else None
@@ -1370,11 +1524,7 @@ class ContactBookWindow(QMainWindow):
         pixmap = QPixmap()
         if self.contact_photo and pixmap.loadFromData(self.contact_photo):
             self.photo_preview.setPixmap(
-                pixmap.scaled(
-                    self.photo_preview.size(),
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+                circular_pixmap(pixmap, self.photo_preview.minimumWidth())
             )
             self.photo_preview.setText("")
         else:
@@ -1415,19 +1565,11 @@ class ContactBookWindow(QMainWindow):
             QMessageBox.warning(self, "Unable to load photo", reader.errorString())
             return
 
-        buffer = QBuffer()
-        if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
-            QMessageBox.warning(
-                self, "Unable to load photo", "Could not process the image."
-            )
-            return
-        if not QPixmap.fromImage(image).save(buffer, "JPEG", 85):
-            QMessageBox.warning(
-                self, "Unable to load photo", "Could not encode the image."
-            )
+        dialog = PhotoCropDialog(image, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
-        self.contact_photo = buffer.data().data()
+        self.contact_photo = dialog.jpeg_bytes()
         self.update_photo_preview()
 
     def remove_contact_photo(self) -> None:
@@ -1463,9 +1605,6 @@ class ContactBookWindow(QMainWindow):
         phone_values = self.contact_method_values("phone")
         email_values = self.contact_method_values("email")
         website_values = self.contact_method_values("website")
-        values["phone"] = phone_values[0] if phone_values else ""
-        values["email"] = email_values[0] if email_values else ""
-        values["website"] = website_values[0] if website_values else ""
         missing_fields = [
             label
             for key, label in (
@@ -1504,9 +1643,9 @@ class ContactBookWindow(QMainWindow):
                 cursor = conn.execute(
                     """
                     INSERT INTO contacts (
-                        full_name, first_name, last_name, title, company, role, phone, email,
-                        category, location, country, linkedin, github, website, notes, photo
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        full_name, first_name, last_name, title, company, role,
+                        category, location, country, linkedin, github, notes, photo
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         values["full_name"],
@@ -1515,14 +1654,11 @@ class ContactBookWindow(QMainWindow):
                         values["title"],
                         values["company"],
                         values["role"],
-                        values["phone"],
-                        values["email"],
                         values["category"],
                         values["location"],
                         values["country"],
                         values["linkedin"],
                         values["github"],
-                        values["website"],
                         values["notes"],
                         self.contact_photo,
                     ),
@@ -1535,8 +1671,8 @@ class ContactBookWindow(QMainWindow):
                     """
                     UPDATE contacts SET
                         full_name = ?, first_name = ?, last_name = ?, title = ?, company = ?,
-                        role = ?, phone = ?, email = ?, category = ?, location = ?, country = ?,
-                        linkedin = ?, github = ?, website = ?, notes = ?, photo = ?
+                        role = ?, category = ?, location = ?, country = ?,
+                        linkedin = ?, github = ?, notes = ?, photo = ?
                     WHERE id = ?
                     """,
                     (
@@ -1546,14 +1682,11 @@ class ContactBookWindow(QMainWindow):
                         values["title"],
                         values["company"],
                         values["role"],
-                        values["phone"],
-                        values["email"],
                         values["category"],
                         values["location"],
                         values["country"],
                         values["linkedin"],
                         values["github"],
-                        values["website"],
                         values["notes"],
                         self.contact_photo,
                         self.selected_contact_id,
@@ -1563,6 +1696,7 @@ class ContactBookWindow(QMainWindow):
             self.save_contact_methods(conn, saved_contact_id, "phone", phone_values)
             self.save_contact_methods(conn, saved_contact_id, "email", email_values)
             self.save_contact_methods(conn, saved_contact_id, "website", website_values)
+            touch_contact(conn, saved_contact_id)
             conn.commit()
 
         self.selected_contact_id = saved_contact_id
@@ -1571,6 +1705,33 @@ class ContactBookWindow(QMainWindow):
         if status_bar is None:
             raise RuntimeError("The application status bar is unavailable.")
         status_bar.showMessage("Contact saved.", 3000)
+
+    def sync_contacts_with_drive(self) -> None:
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            store = GoogleDriveStore.connect()
+            with closing(get_connection()) as conn:
+                result = sync_contacts(conn, store)
+        except SyncSetupError as error:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.information(self, "Google sync is not set up", str(error))
+            return
+        except (SyncError, OSError, sqlite3.Error) as error:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, "Sync failed", str(error))
+            return
+        QApplication.restoreOverrideCursor()
+
+        self.refresh_table()
+        status_bar = self.statusBar()
+        if status_bar is None:
+            raise RuntimeError("The application status bar is unavailable.")
+        status_bar.showMessage(
+            f"Synced with Google Drive: {result.added} added, "
+            f"{result.updated} updated, {result.deleted} deleted "
+            f"({result.total} contacts in total).",
+            6000,
+        )
 
     def delete_selected_contact(self) -> None:
         if self.selected_contact_id is None:
@@ -1590,6 +1751,7 @@ class ContactBookWindow(QMainWindow):
             return
 
         with closing(get_connection()) as conn:
+            record_deletion(conn, self.selected_contact_id)
             conn.execute(
                 "DELETE FROM contacts WHERE id = ?", (self.selected_contact_id,)
             )
@@ -1607,11 +1769,11 @@ class ContactBookWindow(QMainWindow):
 def main() -> None:
     app = QApplication([])
     app.setOrganizationName("Northstar")
-    app.setApplicationName("Contact Book")
+    app.setApplicationName("Contact Manager")
     app.setStyle("Fusion")
 
     global DB_PATH
-    settings = QSettings("Northstar", "Contact Book")
+    settings = QSettings("Contact Manager")
     configured_path = settings.value(DATABASE_SETTINGS_KEY, "", type=str)
     if configured_path:
         DB_PATH = Path(configured_path).expanduser().resolve()

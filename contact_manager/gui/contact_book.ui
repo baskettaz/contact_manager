@@ -17,7 +17,7 @@
    </size>
   </property>
   <property name="windowTitle">
-   <string>Northstar - Contact Book</string>
+   <string>Contact Manager</string>
   </property>
   <property name="styleSheet">
    <string notr="true"/>
@@ -92,19 +92,29 @@
             </size>
            </property>
            <property name="text">
-            <string>N</string>
+            <string>C</string>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignmentFlag::AlignCenter</set>
            </property>
           </widget>
          </item>
          <item>
           <layout class="QVBoxLayout" name="brandTextLayout">
            <property name="spacing">
-            <number>0</number>
+            <number>1</number>
            </property>
+           <item>
+            <widget class="QLabel" name="brandName">
+             <property name="text">
+              <string>Contact Manager</string>
+             </property>
+            </widget>
+           </item>
            <item>
             <widget class="QLabel" name="brandCaption">
              <property name="text">
-              <string>Contact manager</string>
+              <string>Private address book</string>
              </property>
             </widget>
            </item>
@@ -131,7 +141,7 @@
        <item>
         <widget class="QLabel" name="navigationCaption">
          <property name="text">
-          <string>Workspace</string>
+          <string>WORKSPACE</string>
          </property>
         </widget>
        </item>
@@ -151,7 +161,7 @@
        <item>
         <widget class="QLabel" name="groupsCaption">
          <property name="text">
-          <string>Your categories</string>
+          <string>CATEGORIES</string>
          </property>
         </widget>
        </item>
@@ -229,6 +239,27 @@
        <number>26</number>
       </property>
       <item>
+       <layout class="QVBoxLayout" name="pageHeaderLayout">
+        <property name="spacing">
+         <number>2</number>
+        </property>
+        <item>
+         <widget class="QLabel" name="pageTitle">
+          <property name="text">
+           <string>Contacts</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="pageSubtitle">
+          <property name="text">
+           <string>Search, organize and keep the people you work with up to date.</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
        <layout class="QHBoxLayout" name="searchLayout">
         <property name="spacing">
          <number>8</number>
@@ -242,7 +273,7 @@
            </size>
           </property>
           <property name="placeholderText">
-           <string>Search by name, company, phone, email...</string>
+           <string>Search by name, company, phone, email, location...</string>
           </property>
          </widget>
         </item>
@@ -309,6 +340,16 @@
               <widget class="QPushButton" name="addContactButton">
                <property name="text">
                 <string>+  Add contact</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="syncButton">
+               <property name="text">
+                <string>Sync</string>
+               </property>
+               <property name="toolTip">
+                <string>Sync contacts with Google Drive</string>
                </property>
               </widget>
              </item>
@@ -409,6 +450,26 @@
            <item>
             <layout class="QHBoxLayout" name="detailsHeaderLayout">
              <item>
+              <widget class="QLabel" name="detailsTitle">
+               <property name="text">
+                <string>Contact details</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="detailsHeaderSpacer">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
               <widget class="QPushButton" name="deleteContactButton">
                <property name="text">
                 <string>Delete</string>
@@ -501,7 +562,7 @@
                    <item>
                     <widget class="QLabel" name="photoSectionHint">
                      <property name="text">
-                      <string>Optional · stored with this contact</string>
+                      <string>Optional - stored with this contact</string>
                      </property>
                      <property name="wordWrap">
                       <bool>true</bool>
@@ -536,7 +597,7 @@
                <item>
                 <widget class="QLabel" name="personalSectionLabel">
                  <property name="text">
-                  <string>Personal</string>
+                  <string>PERSONAL</string>
                  </property>
                 </widget>
                </item>
@@ -604,7 +665,7 @@
                <item>
                 <widget class="QLabel" name="workSectionLabel">
                  <property name="text">
-                  <string>Work &amp; category</string>
+                  <string>WORK &amp; CATEGORY</string>
                  </property>
                 </widget>
                </item>
@@ -695,7 +756,7 @@
                <item>
                 <widget class="QLabel" name="contactSectionLabel">
                  <property name="text">
-                  <string>Contact details</string>
+                  <string>CONTACT DETAILS</string>
                  </property>
                 </widget>
                </item>
@@ -855,7 +916,7 @@
                <item>
                 <widget class="QLabel" name="locationSectionLabel">
                  <property name="text">
-                  <string>Location</string>
+                  <string>LOCATION</string>
                  </property>
                 </widget>
                </item>
@@ -923,7 +984,7 @@
                <item>
                 <widget class="QLabel" name="onlineSectionLabel">
                  <property name="text">
-                  <string>Online profiles</string>
+                  <string>ONLINE PROFILES</string>
                  </property>
                 </widget>
                </item>
@@ -1047,14 +1108,7 @@
                <item>
                 <widget class="QLabel" name="notesSectionLabel">
                  <property name="text">
-                  <string>Notes</string>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLabel" name="notesLabel">
-                 <property name="text">
-                  <string>Notes</string>
+                  <string>NOTES</string>
                  </property>
                 </widget>
                </item>
